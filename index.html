@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FilmLab: try a film look</title>
+<style>
+:root{--bg:#f4efe6;--fg:#1d1a16;--mute:#6b6257;--acc:#c2461b;--card:#fffaf2;--line:#ddd3c4}
+@media (prefers-color-scheme:dark){:root{--bg:#15130f;--fg:#efe8dc;--mute:#a59a8b;--acc:#ff7a45;--card:#1f1c17;--line:#3a342b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-left))}
+h1{font-size:clamp(28px,5vw,44px);margin:0 0 4px;letter-spacing:-.02em}p.lede{color:var(--mute);margin:0 0 20px;max-width:60ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+button,label.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 14px;border-radius:999px;cursor:pointer}
+label.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.stage{position:relative;border-radius:10px;overflow:hidden;background:#000;touch-action:none;user-select:none;cursor:ew-resize}
+.stage canvas{display:block;width:100%;height:auto}#after{position:absolute;inset:0}
+.handle{position:absolute;top:0;bottom:0;width:3px;background:#fff;box-shadow:0 0 6px #0008;transform:translateX(-1px)}
+.tag{position:absolute;top:10px;padding:2px 10px;border-radius:999px;background:#000a;color:#fff;font-size:13px}
+.ctl{display:flex;gap:12px;align-items:center;margin:14px 0;flex-wrap:wrap}.ctl input{flex:1;min-width:180px}
+small{color:var(--mute)}#status{color:var(--mute);font-size:14px}
+</style></head><body><main>
+<h1>Try a film look</h1>
+<p class="lede">Choose a photo and see it developed on virtual colour negative film and printed, like a frame back from the lab. Drag across the picture to compare digital and film. Your photo never leaves your device.</p>
+<div class="bar">
+<label class="btn primary">Choose a photo<input id="file" type="file" accept="image/*" hidden></label>
+<button data-s="sample_storm.jpg">Sample: storm clouds</button><button data-s="sample_palms.jpg">Sample: palms</button>
+<span id="status">Loading film…</span></div>
+<div class="stage" id="stage"><canvas id="before"></canvas><canvas id="after"></canvas><div class="handle" id="handle"></div>
+<span class="tag" style="left:10px">Digital</span><span class="tag" style="right:10px">Film</span></div>
+<div class="ctl"><span>Exposure</span><input id="ev" type="range" min="-2" max="2" step="0.25" value="0"><span id="evv">0 stops</span>
+<button id="save">Save film version</button></div>
+<small>Film look: a colour negative printed on cinema print stock, simulated from published film data. Works in any modern browser, phone or desktop.</small>
+</main>
+<script>
+const N=33,LO=-9,HI=4;let LUT=null,src=null,split=.5;
+const st=document.getElementById('status'),B=document.getElementById('before'),A=document.getElementById('after'),H=document.getElementById('handle'),stage=document.getElementById('stage');
+const dec=new Float32Array(256);for(let i=0;i<256;i++){const c=i/255;dec[i]=c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4)}
+fetch('lut_250d_2383.bin').then(r=>r.arrayBuffer()).then(b=>{LUT=new Uint8Array(b);st.textContent='';load('sample_storm.jpg')}).catch(()=>st.textContent='Could not load the film data.');
+function load(url){const im=new Image();im.onload=()=>{src=im;render()};im.src=url}
+document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f)load(URL.createObjectURL(f))};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>load(b.dataset.s));
+const ev=document.getElementById('ev');ev.oninput=()=>{document.getElementById('evv').textContent=(ev.value>0?'+':'')+ev.value+' stops';clearTimeout(ev.t);ev.t=setTimeout(render,120)};
+function render(){if(!LUT||!src)return;st.textContent='Developing…';setTimeout(()=>{
+ const s=Math.min(1,2400/Math.max(src.width,src.height));const w=Math.round(src.width*s),h=Math.round(src.height*s);
+ B.width=A.width=w;B.height=A.height=h;const bx=B.getContext('2d');bx.drawImage(src,0,0,w,h);
+ const d=bx.getImageData(0,0,w,h),p=d.data,n=w*h;let sl=0,cnt=0;
+ for(let i=0;i<n;i+=7){const j=i*4;sl+=Math.log(Math.max(1e-6,.2126*dec[p[j]]+.7152*dec[p[j+1]]+.0722*dec[p[j+2]]));cnt++}
+ const k=.18/Math.exp(sl/cnt)*Math.pow(2,+ev.value);const o=new ImageData(w,h),q=o.data;
+ const tbl=new Float32Array(256);for(let i=0;i<256;i++){const v=Math.log2(Math.min(16,Math.max(1/512,dec[i]*k)));tbl[i]=(v-LO)/(HI-LO)*(N-1)}
+ const L=(bb,gg,rr,c)=>LUT[((bb*N+gg)*N+rr)*3+c];
+ for(let j=0;j<p.length;j+=4){const r=tbl[p[j]],g=tbl[p[j+1]],b=tbl[p[j+2]];
+  const r0=Math.min(r|0,N-2),g0=Math.min(g|0,N-2),b0=Math.min(b|0,N-2),fr=r-r0,fg=g-g0,fb=b-b0;
+  for(let c=0;c<3;c++){
+   const c00=L(b0,g0,r0,c)*(1-fr)+L(b0,g0,r0+1,c)*fr,c01=L(b0,g0+1,r0,c)*(1-fr)+L(b0,g0+1,r0+1,c)*fr,
+   c10=L(b0+1,g0,r0,c)*(1-fr)+L(b0+1,g0,r0+1,c)*fr,c11=L(b0+1,g0+1,r0,c)*(1-fr)+L(b0+1,g0+1,r0+1,c)*fr;
+   q[j+c]=(c00*(1-fg)+c01*fg)*(1-fb)+(c10*(1-fg)+c11*fg)*fb}q[j+3]=255}
+ A.getContext('2d').putImageData(o,0,0);setSplit(split);st.textContent=''},20)}
+function setSplit(x){split=Math.max(0,Math.min(1,x));A.style.clipPath=`inset(0 0 0 ${split*100}%)`;H.style.left=split*100+'%'}
+function mv(e){const r=stage.getBoundingClientRect();setSplit((e.clientX-r.left)/r.width)}
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);mv(e);stage.onpointermove=mv};stage.onpointerup=()=>stage.onpointermove=null;
+document.getElementById('save').onclick=()=>{A.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='film.jpg';a.click()},'image/jpeg',.92)};
+</script></body></html>
